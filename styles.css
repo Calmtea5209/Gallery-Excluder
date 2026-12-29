@@ -119,20 +119,32 @@
 
 .gallery-excluder-protection-group,
 .gallery-excluder-custom-folders-group,
+.gallery-excluder-status-group,
 .gallery-excluder-action-group {
   margin-bottom: var(--size-4-6);
 }
 
 .gallery-excluder-protection-group .setting-item-name,
 .gallery-excluder-custom-folders-group .setting-item-name,
+.gallery-excluder-status-group .setting-item-name,
 .gallery-excluder-action-group .setting-item-name {
   font-weight: 600;
 }
 
 .gallery-excluder-protection-group .setting-item-description,
 .gallery-excluder-custom-folders-group .setting-item-description,
+.gallery-excluder-status-group .setting-item-description,
 .gallery-excluder-action-group .setting-item-description {
   line-height: 1.45;
+}
+
+.gallery-excluder-status-group .setting-item.gallery-excluder-status {
+  display: block;
+  padding: 0;
+}
+
+.gallery-excluder-status-group .gallery-excluder-status > .setting-item {
+  margin: 0;
 }
 
 .gallery-excluder-apply-row {

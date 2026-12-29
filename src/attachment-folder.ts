@@ -1,5 +1,6 @@
 import type { Vault } from "obsidian";
 
+import { messages } from "./i18n";
 import { normalizeVaultFolderPath } from "./path-policy";
 
 export type AttachmentFolderResolution =
@@ -18,7 +19,7 @@ export function interpretAttachmentFolderPath(
   if (typeof value !== "string") {
     return {
       kind: "unavailable",
-      reason: "Obsidian did not provide an attachment folder setting."
+      reason: messages().attachmentUnavailable
     };
   }
 
@@ -31,7 +32,7 @@ export function interpretAttachmentFolderPath(
   if (slashPath === "." || slashPath.startsWith("./")) {
     return {
       kind: "dynamic",
-      reason: "The attachment folder is relative to the current note."
+      reason: messages().attachmentDynamic
     };
   }
 
@@ -55,7 +56,7 @@ export function readAttachmentFolderPath(
   if (typeof candidate.getConfig !== "function") {
     return {
       kind: "unavailable",
-      reason: "This Obsidian version does not expose the attachment folder setting."
+      reason: messages().attachmentUnavailable
     };
   }
 
@@ -64,13 +65,10 @@ export function readAttachmentFolderPath(
       candidate.getConfig("attachmentFolderPath")
     );
   } catch (error) {
-    return {
-      kind: "unavailable",
-      reason: `Could not read the attachment folder setting: ${errorMessage(error)}`
-    };
+    console.error(
+      "Gallery Excluder could not read the attachment folder setting.",
+      error
+    );
+    return { kind: "unavailable", reason: messages().attachmentUnavailable };
   }
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }

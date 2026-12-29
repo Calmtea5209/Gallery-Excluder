@@ -1,5 +1,7 @@
 import {
+  followRename,
   normalizeVaultFolderPath,
+  parentFolder,
   parseManagedNomediaPath,
   toNomediaPath
 } from "./path-policy";
@@ -17,7 +19,7 @@ export interface NomediaAdapter {
 
 export interface ManagedPathsStore {
   getManagedPaths(): readonly string[];
-  saveManagedPaths(paths: string[]): Promise<void>;
+  saveManagedPaths(paths: string[]): void | Promise<void>;
 }
 
 export interface OperationIssue {
@@ -39,6 +41,29 @@ export interface RemoveResult {
   errors: OperationIssue[];
 }
 
+export interface ReconcileResult {
+  applied: ApplyResult;
+  removed: RemoveResult;
+  /** Outdated tracked files kept because the new folders are not all protected. */
+  held: string[];
+}
+
+/** Folders grouped by what their .nomedia file means for the current settings. */
+export interface ProtectionStatus {
+  /** Selected, with a tracked file. */
+  protected: string[];
+  /** Selected, but the folder has no file yet. */
+  unprotected: string[];
+  /** Selected, but the folder does not exist. */
+  missing: string[];
+  /** Selected, with a file that something else created. */
+  untracked: string[];
+  /** Not selected, with a tracked file. */
+  outdated: string[];
+  /** Not selected, but an untracked file here also hides selected folders. */
+  untrackedOutside: string[];
+}
+
 export class NomediaManager {
   private operation: Promise<void> = Promise.resolve();
 
@@ -52,7 +77,136 @@ export class NomediaManager {
   }
 
   removeManaged(): Promise<RemoveResult> {
-    return this.enqueue(() => this.removeInternal());
+    return this.enqueue(() => this.removeInternal(() => true));
+  }
+
+  /**
+   * Protects the given folders, then removes tracked files that belong to no
+   * given folder. Outdated files are held until every given folder is
+   * protected, so a failed or mistyped folder never exposes the previous scope.
+   * Files in released folders are removed regardless.
+   */
+  reconcileFolders(
+    folderPaths: readonly string[],
+    releasedFolders: readonly string[] = []
+  ): Promise<ReconcileResult> {
+    return this.enqueue(async () => {
+      const applied = await this.applyInternal(folderPaths);
+      const allProtected =
+        folderPaths.length > 0 &&
+        applied.missingFolders.length === 0 &&
+        applied.errors.length === 0;
+      const wanted = nomediaPathKeys(folderPaths);
+      const released = nomediaPathKeys(releasedFolders);
+      const held: string[] = [];
+
+      const removed = await this.removeInternal((path) => {
+        const key = pathKey(path);
+        if (wanted.has(key)) {
+          return false;
+        }
+        if (allProtected || released.has(key)) {
+          return true;
+        }
+        held.push(path);
+        return false;
+      });
+
+      return { applied, removed, held };
+    });
+  }
+
+  /** Tracks files that something else created, so that they can be cleaned up. */
+  takeOver(folderPaths: readonly string[]): Promise<void> {
+    return this.enqueue(async () => {
+      const paths = new Set(this.store.getManagedPaths());
+      for (const folder of folderPaths) {
+        const path = toNomediaPath(folder);
+        if (await this.adapter.exists(path, true)) {
+          paths.add(path);
+        }
+      }
+      await this.store.saveManagedPaths([...paths]);
+    });
+  }
+
+  /** Follows files that moved together with a renamed folder. */
+  followFolderRename(from: string, to: string): Promise<void> {
+    return this.enqueue(async () => {
+      const paths = this.store.getManagedPaths();
+      const renamed = paths.map((path) => followRename(path, from, to));
+      if (renamed.some((path, index) => path !== paths[index])) {
+        await this.store.saveManagedPaths([...new Set(renamed)]);
+      }
+    });
+  }
+
+  /** Reads the status of the selected folders. Changes nothing. */
+  inspect(folderPaths: readonly string[]): Promise<ProtectionStatus> {
+    return this.enqueue(async () => {
+      const status: ProtectionStatus = {
+        protected: [],
+        unprotected: [],
+        missing: [],
+        untracked: [],
+        outdated: [],
+        untrackedOutside: []
+      };
+      const tracked = new Map<string, string>();
+      for (const configuredPath of this.store.getManagedPaths()) {
+        const path = parseManagedNomediaPath(configuredPath);
+        if (path !== null) {
+          tracked.set(pathKey(path), path);
+        }
+      }
+
+      const selected = new Set(
+        folderPaths.map((folder) => pathKey(toNomediaPath(folder)))
+      );
+      const others = new Map(tracked);
+      for (const folder of folderPaths) {
+        for (let parent = folder; parent !== ""; ) {
+          parent = parentFolder(parent);
+          const path = toNomediaPath(parent);
+          others.set(pathKey(path), path);
+        }
+      }
+      others.set(".nomedia", ".nomedia");
+
+      const hasFile = async (path: string) => this.adapter.exists(path, true);
+      const states = await Promise.all([
+        ...folderPaths.map(async (folder) => {
+          const path = toNomediaPath(folder);
+          if (await hasFile(path)) {
+            return [
+              tracked.has(pathKey(path)) ? "protected" : "untracked",
+              folder
+            ] as const;
+          }
+          const exists =
+            folder === "" ||
+            (await this.adapter.stat(folder))?.type === "folder";
+          return [exists ? "unprotected" : "missing", folder] as const;
+        }),
+        ...[...others]
+          .filter(([key]) => !selected.has(key))
+          .map(async ([key, path]) =>
+            (await hasFile(path))
+              ? ([
+                  tracked.has(key) ? "outdated" : "untrackedOutside",
+                  parentFolder(path)
+                ] as const)
+              : null
+          )
+      ]);
+
+      for (const state of states) {
+        if (state !== null) {
+          status[state[0]].push(state[1]);
+        }
+      }
+      return status;
+    });
   }
 
   private enqueue<T>(operation: () => Promise<T>): Promise<T> {
@@ -162,7 +316,9 @@ export class NomediaManager {
     }
   }
 
-  private async removeInternal(): Promise<RemoveResult> {
+  private async removeInternal(
+    shouldRemove: (path: string) => boolean
+  ): Promise<RemoveResult> {
     const result: RemoveResult = {
       removed: [],
       missing: [],
@@ -182,6 +338,11 @@ export class NomediaManager {
         continue;
       }
       processed.add(path);
+
+      if (!shouldRemove(path)) {
+        retained.add(path);
+        continue;
+      }
 
       try {
         if (!(await this.adapter.exists(path, true))) {
@@ -210,6 +371,23 @@ export class NomediaManager {
 
     return result;
   }
+}
+
+function nomediaPathKeys(folderPaths: readonly string[]): Set<string> {
+  const keys = new Set<string>();
+  for (const input of folderPaths) {
+    const validation = normalizeVaultFolderPath(input, { allowRoot: true });
+    if (validation.ok) {
+      keys.add(pathKey(toNomediaPath(validation.path)));
+    }
+  }
+  return keys;
+}
+
+// Android shared storage ignores letter case, so "Assets" and "assets" can be
+// the same folder. Treating them as equal avoids deleting a file still in use.
+function pathKey(path: string): string {
+  return path.toLowerCase();
 }
 
 function errorMessage(error: unknown): string {

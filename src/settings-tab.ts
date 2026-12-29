@@ -3,17 +3,29 @@ import {
   Notice,
   Platform,
   PluginSettingTab,
-  type Setting,
+  Setting,
   type SettingDefinitionItem
 } from "obsidian";
 
-import { normalizeVaultFolderPath } from "./path-policy";
+import { FolderSuggest } from "./folder-suggest";
 import {
   getGalleryCacheGuidance,
   type GalleryCacheGuidance
 } from "./gallery-cache-guidance";
+import { messages } from "./i18n";
 import type GalleryExcluderPlugin from "./main";
+import type { ProtectionStatus } from "./nomedia-manager";
+import { normalizeVaultFolderPath } from "./path-policy";
+import { resolveAttachmentTarget } from "./target-resolver";
 import { ProtectionMode } from "./types";
+
+interface StatusRow {
+  name: string;
+  folders: string[];
+  help?: string;
+  action?: string;
+  destructive?: boolean;
+}
 
 export class GalleryExcluderSettingTab extends PluginSettingTab {
   constructor(app: App, private readonly plugin: GalleryExcluderPlugin) {
@@ -22,24 +34,26 @@ export class GalleryExcluderSettingTab extends PluginSettingTab {
 
   getSettingDefinitions(): SettingDefinitionItem[] {
     const definitions: SettingDefinitionItem[] = [];
+    const text = messages();
     const galleryCacheGuidance = getGalleryCacheGuidance(Platform.isAndroidApp);
     const attachmentResolution = this.plugin.getAttachmentFolderResolution();
     const attachmentDescription =
       attachmentResolution.kind === "resolved"
-        ? `Current attachment folder: ${attachmentResolution.path || "Vault root"}`
-        : attachmentResolution.reason;
+        ? text.attachmentCurrent(attachmentResolution.path || text.vaultRoot)
+        : resolveAttachmentTarget(this.plugin.settings, attachmentResolution)
+            .issues[0];
 
     definitions.push(
       {
         type: "group",
-        heading: "Protection",
+        heading: text.protectionHeading,
         cls: "gallery-excluder-protection-group",
         items: [
           {
-            name: "Automatic protection",
+            name: text.automaticName,
             desc: Platform.isAndroidApp
-              ? "Creates and maintains .nomedia files. Turning this off also removes files created by Gallery Excluder."
-              : ".nomedia operations are available only in the Android app.",
+              ? text.automaticDesc
+              : text.automaticDescElsewhere,
             control: {
               type: "toggle",
               key: "enableProtection",
@@ -47,56 +61,60 @@ export class GalleryExcluderSettingTab extends PluginSettingTab {
             }
           },
           {
-            name: "Protection mode",
-            desc: "Choose which folders stay hidden from Android gallery apps.",
+            name: text.modeName,
+            desc: text.modeDesc,
             control: {
               type: "dropdown",
               key: "protectionMode",
               options: {
-                [ProtectionMode.EntireVault]: "Entire vault",
-                [ProtectionMode.AttachmentFolder]: "Attachment folder only",
-                [ProtectionMode.CustomFolders]: "Custom folders"
+                [ProtectionMode.EntireVault]: text.modeEntireVault,
+                [ProtectionMode.AttachmentFolder]: text.modeAttachmentFolder,
+                [ProtectionMode.MediaFolders]: text.modeMediaFolders,
+                [ProtectionMode.CustomFolders]: text.modeCustomFolders
               }
             }
           },
           {
-            name: "Attachment folder",
+            name: text.attachmentName,
             desc: attachmentDescription,
             visible: () =>
               this.plugin.settings.protectionMode ===
-              ProtectionMode.AttachmentFolder
-          },
-          {
-            name: "Attachment folder fallback",
-            desc: "Required when the attachment setting is relative to the current note or cannot be read. Enter one vault-relative folder.",
-            visible: () =>
-              this.plugin.settings.protectionMode ===
-                ProtectionMode.AttachmentFolder &&
-              attachmentResolution.kind !== "resolved",
-            control: {
-              type: "text",
-              key: "attachmentFallbackFolder",
-              placeholder: "Attachments"
+              ProtectionMode.AttachmentFolder,
+            render: (setting) => {
+              if (attachmentResolution.kind === "resolved") {
+                return;
+              }
+              setting.addButton((button) =>
+                button
+                  .setButtonText(text.useMediaFolders)
+                  .onClick(() =>
+                    this.setControlValue(
+                      "protectionMode",
+                      ProtectionMode.MediaFolders
+                    )
+                  )
+              );
             }
           }
         ]
       },
       this.customFoldersDefinition(),
+      this.statusDefinition(),
       {
         type: "group",
-        heading: "Manual check",
+        heading: text.manualHeading,
         cls: "gallery-excluder-action-group",
         items: [
           {
-            name: "Apply protection now",
+            name: text.commandApply,
             desc: Platform.isAndroidApp
-              ? "Check the selected locations immediately."
-              : ".nomedia operations run only in the Android app.",
+              ? text.applyDesc
+              : text.applyDescElsewhere,
             render: (setting) => {
               setting.settingEl.addClass("gallery-excluder-apply-row");
               setting.addButton((button) =>
                 button
-                  .setButtonText("Apply protection now")
+                  .setButtonText(text.commandApply)
                   .setCta()
                   .onClick(async () => {
                     button.setDisabled(true);
@@ -105,6 +123,7 @@ export class GalleryExcluderSettingTab extends PluginSettingTab {
                     } finally {
                       button.setDisabled(false);
                     }
+                    this.update();
                   })
               );
             }
@@ -146,16 +165,113 @@ export class GalleryExcluderSettingTab extends PluginSettingTab {
         this.update();
         return;
 
-      case "attachmentFallbackFolder":
-        if (typeof value !== "string") {
-          return;
-        }
-        this.plugin.settings.attachmentFallbackFolder = value;
-        await this.plugin.saveSettings();
-        return;
-
       default:
         await super.setControlValue(key, value);
+    }
+  }
+
+  private statusDefinition(): SettingDefinitionItem {
+    const text = messages();
+    return {
+      type: "group",
+      heading: text.statusHeading,
+      cls: "gallery-excluder-status-group",
+      visible: () =>
+        Platform.isAndroidApp && this.plugin.settings.enableProtection,
+      items: [
+        {
+          name: text.statusName,
+          desc: text.statusChecking,
+          render: (setting) => {
+            void this.renderStatus(setting);
+          }
+        }
+      ]
+    };
+  }
+
+  private async renderStatus(setting: Setting): Promise<void> {
+    let status: ProtectionStatus;
+    try {
+      status = await this.plugin.getProtectionStatus();
+    } catch (error) {
+      console.error("Gallery Excluder could not check its files.", error);
+      setting.setDesc(messages().statusFailed);
+      return;
+    }
+
+    const text = messages();
+    const rows: StatusRow[] = [
+      { name: text.statusProtected, folders: status.protected },
+      {
+        name: text.statusUnprotected,
+        folders: status.unprotected,
+        help: text.statusUnprotectedHelp
+      },
+      {
+        name: text.statusMissing,
+        folders: status.missing,
+        help: text.statusMissingHelp
+      },
+      {
+        name: text.statusUntracked,
+        folders: status.untracked,
+        help: text.statusUntrackedHelp,
+        action: text.takeOver
+      },
+      {
+        name: text.statusOutdated,
+        folders: status.outdated,
+        help: text.statusOutdatedHelp
+      },
+      {
+        name: text.statusUntrackedOutside,
+        folders: status.untrackedOutside,
+        help: text.statusUntrackedOutsideHelp,
+        action: text.deleteOtherNomedia,
+        destructive: true
+      }
+    ].filter((row) => row.folders.length > 0);
+
+    if (rows.length === 0) {
+      setting.setDesc(text.statusEmpty);
+      return;
+    }
+
+    setting.settingEl.empty();
+    setting.settingEl.addClass("gallery-excluder-status");
+    for (const row of rows) {
+      this.renderStatusRow(setting.settingEl, row);
+    }
+  }
+
+  private renderStatusRow(containerEl: HTMLElement, row: StatusRow): void {
+    const text = messages();
+    const folders = text.folderList(
+      row.folders.map((folder) => folder || text.vaultRoot)
+    );
+    const setting = new Setting(containerEl)
+      .setName(`${row.name} (${row.folders.length})`)
+      .setDesc(folders);
+    if (row.help) {
+      setting.descEl.createDiv({ text: row.help });
+    }
+
+    const { action } = row;
+    if (action) {
+      setting.addButton((button) => {
+        button.setButtonText(action).onClick(async () => {
+          button.setDisabled(true);
+          try {
+            await this.plugin.takeOver(row.folders);
+          } finally {
+            this.update();
+          }
+        });
+        if (row.destructive) {
+          button.setDestructive();
+        }
+      });
     }
   }
 
@@ -222,61 +338,55 @@ export class GalleryExcluderSettingTab extends PluginSettingTab {
   }
 
   private customFoldersDefinition(): SettingDefinitionItem {
+    const text = messages();
     let pendingFolder = "";
 
     return {
       type: "group",
-      heading: "Custom folders",
+      heading: text.customHeading,
       cls: "gallery-excluder-custom-folders-group",
       visible: () =>
         this.plugin.settings.protectionMode === ProtectionMode.CustomFolders,
       items: [
         ...this.plugin.settings.customFolders.map((folder) => ({
           name: folder,
-          desc: "Vault-relative folder",
+          desc: text.customFolderDesc,
           render: (setting: Setting) => {
             setting.addExtraButton((button) =>
               button
-                .setIcon("trash-2")
-                .setTooltip(`Remove ${folder}`)
+                .setIcon("x")
+                .setTooltip(text.removeFolder(folder))
                 .onClick(async () => {
-                  this.plugin.settings.customFolders =
-                    this.plugin.settings.customFolders.filter(
-                      (configured) => configured !== folder
-                    );
-                  await this.plugin.saveSettings();
+                  await this.plugin.removeCustomFolder(folder);
                   this.update();
                 })
             );
           }
         })),
         {
-          name: "Add custom folder",
-          desc: "Paths must stay inside this vault. Parent traversal is rejected.",
+          name: text.addFolderName,
+          desc: text.addFolderDesc,
           render: (setting) => {
             setting
-              .addText((text) =>
-                text.setPlaceholder("Assets/images").onChange((value) => {
-                  pendingFolder = value;
-                })
-              )
+              .addText((input) => {
+                input
+                  .setPlaceholder(text.addFolderPlaceholder)
+                  .onChange((value) => {
+                    pendingFolder = value;
+                  });
+                new FolderSuggest(this.app, input.inputEl, (path) => {
+                  pendingFolder = path;
+                });
+              })
               .addButton((button) =>
-                button.setButtonText("Add").onClick(async () => {
+                button.setButtonText(text.add).onClick(async () => {
                   const validation = normalizeVaultFolderPath(pendingFolder);
                   if (!validation.ok) {
                     new Notice(`Gallery Excluder: ${validation.reason}`);
                     return;
                   }
 
-                  if (
-                    !this.plugin.settings.customFolders.includes(
-                      validation.path
-                    )
-                  ) {
-                    this.plugin.settings.customFolders.push(validation.path);
-                    await this.plugin.saveSettings();
-                    await this.plugin.applyAfterSettingsChange();
-                  }
+                  await this.plugin.addCustomFolder(validation.path);
                   this.update();
                 })
               );
