@@ -1,3 +1,5 @@
+import { messages } from "./i18n";
+
 export interface NormalizedPath {
   ok: true;
   path: string;
@@ -27,11 +29,11 @@ export function normalizeVaultFolderPath(
   const original = input.trim();
 
   if (original.includes("\0")) {
-    return { ok: false, reason: "Paths cannot contain a null character." };
+    return { ok: false, reason: messages().pathNull };
   }
 
   if (WINDOWS_ABSOLUTE_PATH.test(original)) {
-    return { ok: false, reason: "Absolute paths are not allowed." };
+    return { ok: false, reason: messages().pathAbsolute };
   }
 
   if (original === "/" && options.allowRoot) {
@@ -40,7 +42,7 @@ export function normalizeVaultFolderPath(
 
   const slashPath = original.replace(/\\/g, "/");
   if (slashPath.startsWith("/")) {
-    return { ok: false, reason: "Absolute paths are not allowed." };
+    return { ok: false, reason: messages().pathAbsolute };
   }
 
   const normalizedSegments: string[] = [];
@@ -49,7 +51,7 @@ export function normalizeVaultFolderPath(
       continue;
     }
     if (segment === "..") {
-      return { ok: false, reason: "Parent path traversal is not allowed." };
+      return { ok: false, reason: messages().pathTraversal };
     }
     normalizedSegments.push(segment);
   }
@@ -58,10 +60,25 @@ export function normalizeVaultFolderPath(
   if (normalized === "") {
     return options.allowRoot
       ? { ok: true, path: "" }
-      : { ok: false, reason: "Enter a folder inside the Vault." };
+      : { ok: false, reason: messages().pathEmpty };
   }
 
   return { ok: true, path: normalized };
+}
+
+/** Returns the folder that contains a path, or "" for the vault root. */
+export function parentFolder(path: string): string {
+  return path.slice(0, Math.max(path.lastIndexOf("/"), 0));
+}
+
+/** True when the path is the folder itself or anything below it. */
+export function isInsideFolder(path: string, folder: string): boolean {
+  return folder === "" || path === folder || path.startsWith(`${folder}/`);
+}
+
+/** Rewrites a path after the folder `from` was renamed or moved to `to`. */
+export function followRename(path: string, from: string, to: string): string {
+  return isInsideFolder(path, from) ? to + path.slice(from.length) : path;
 }
 
 export function toNomediaPath(normalizedFolderPath: string): string {

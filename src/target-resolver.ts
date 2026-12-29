@@ -1,4 +1,6 @@
 import type { AttachmentFolderResolution } from "./attachment-folder";
+import { messages } from "./i18n";
+import { findMediaFolders } from "./media-folders";
 import { normalizeVaultFolderPath } from "./path-policy";
 import type { GalleryExcluderSettings } from "./types";
 import { ProtectionMode } from "./types";
@@ -10,7 +12,8 @@ export interface TargetResolution {
 
 export function resolveTargetFolders(
   settings: GalleryExcluderSettings,
-  attachmentFolder: AttachmentFolderResolution
+  attachmentFolder: AttachmentFolderResolution,
+  listFilePaths: () => string[]
 ): TargetResolution {
   switch (settings.protectionMode) {
     case ProtectionMode.EntireVault:
@@ -19,12 +22,15 @@ export function resolveTargetFolders(
     case ProtectionMode.AttachmentFolder:
       return resolveAttachmentTarget(settings, attachmentFolder);
 
+    case ProtectionMode.MediaFolders:
+      return { folders: findMediaFolders(listFilePaths()), issues: [] };
+
     case ProtectionMode.CustomFolders:
       return resolveCustomTargets(settings.customFolders);
   }
 }
 
-function resolveAttachmentTarget(
+export function resolveAttachmentTarget(
   settings: GalleryExcluderSettings,
   attachmentFolder: AttachmentFolderResolution
 ): TargetResolution {
@@ -41,17 +47,13 @@ function resolveAttachmentTarget(
   if (fallback.ok) {
     return {
       folders: [fallback.path],
-      issues: [
-        `${attachmentFolder.reason} Using the manually configured fallback folder.`
-      ]
+      issues: [messages().onlyFolder(attachmentFolder.reason, fallback.path)]
     };
   }
 
   return {
     folders: [],
-    issues: [
-      `${attachmentFolder.reason} Configure a valid fallback folder in Gallery Excluder settings.`
-    ]
+    issues: [messages().needsMediaFolders(attachmentFolder.reason)]
   };
 }
 
@@ -64,7 +66,7 @@ function resolveCustomTargets(customFolders: readonly string[]): TargetResolutio
     if (validation.ok) {
       folders.add(validation.path);
     } else {
-      issues.push(`Ignored custom folder "${input}": ${validation.reason}`);
+      issues.push(messages().ignoredFolder(input, validation.reason));
     }
   }
 

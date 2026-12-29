@@ -9,11 +9,16 @@ Gallery Excluder creates Android `.nomedia` files in selected vault folders. You
 
 ## Features
 
-- Protect the entire vault, the configured attachment folder, or selected custom folders.
-- Apply protection when the vault opens on Android and when a configured folder is created later.
+- Protect the entire vault, the configured attachment folder, every folder with images or videos, or selected custom folders.
+- Apply protection when the vault opens on Android, when a configured folder is created later, and when new media arrives.
+- Follow configured folders when you rename or move them in Obsidian.
+- Show the status of each protected folder, and take over `.nomedia` files that came from somewhere else.
+- Hide or show a folder from its context menu or with a command.
 - Leave any `.nomedia` file that already exists at a target location untouched.
 - Track the paths it creates so they can be removed when automatic protection is turned off.
+- Remove outdated `.nomedia` files it created when you change the protection mode or remove a custom folder.
 - Show a notice whenever protection files are created or a removal is attempted.
+- Follow the language of Obsidian: English, German, Japanese, Korean, Simplified Chinese, or Traditional Chinese.
 
 ## How it works
 
@@ -65,8 +70,9 @@ Protection is enabled by default for the entire vault. On Android, Gallery Exclu
 | Setting | What it does |
 | --- | --- |
 | **Automatic protection** | Creates and maintains `.nomedia` files when enabled. Turning it off removes files created by Gallery Excluder. |
-| **Protection mode** | Chooses the folders that Gallery Excluder protects. |
-| **Apply protection now** | Immediately applies the current configuration on Android when protection is enabled. |
+| **Protection mode** | Chooses the folders that Gallery Excluder protects. Changing it on Android also removes outdated files created by Gallery Excluder. |
+| **Apply protection now** | Immediately applies the current configuration on Android when protection is enabled, and removes outdated files created by Gallery Excluder. |
+| **Protection status** | Lists the protected folders and anything that needs attention. Shown on Android while protection is enabled. |
 
 ### Protection modes
 
@@ -74,9 +80,32 @@ Protection is enabled by default for the entire vault. On Android, Gallery Exclu
 | --- | --- |
 | **Entire vault** | The vault root, covering media throughout the vault. |
 | **Attachment folder only** | The attachment folder configured under Obsidian's **Files and links** settings. |
+| **Folders with images or videos** | Every folder that directly contains an image or a video. Folders that receive media later are added automatically. |
 | **Custom folders** | One or more vault-relative folders, such as `attachments`, `assets`, or `images/screenshots`. A configured folder can be created later. |
 
-If Obsidian stores attachments relative to the current note, such as `./` or `./assets`, there is no single vault-wide attachment folder. In **Attachment folder only** mode, Gallery Excluder asks for a fixed vault-relative fallback folder.
+If Obsidian stores attachments relative to the current note, such as `./` or `./assets`, there is no single vault-wide attachment folder. Use **Folders with images or videos** instead. In **Attachment folder only** mode, the settings page explains this and offers a button that switches the mode. A fallback folder that you set in version 0.1.3 or earlier stays protected until you switch.
+
+### Protection status
+
+The status section groups folders by what their `.nomedia` file means for the current settings:
+
+| Status | Meaning |
+| --- | --- |
+| **Protected** | The folder has a `.nomedia` file that Gallery Excluder manages. |
+| **Not protected yet** | The folder has no `.nomedia` file. Select **Apply protection now**. |
+| **Folder not found** | The folder does not exist. Protection starts when it is created. |
+| **Protected by another .nomedia file** | Something else created the file. Select **Take over** to let Gallery Excluder manage it. |
+| **No longer selected** | Gallery Excluder still manages a file here. **Apply protection now** removes it once every selected folder is protected. |
+| **Also hidden by another .nomedia file** | A file in a parent folder hides more than you selected. Select **Delete other .nomedia files** to delete that file once every selected folder is protected. Your folders and images are not deleted. |
+
+### Folder menu and commands
+
+In **Custom folders** mode, open the context menu of a folder and select **Hide from gallery apps** or **Show in gallery apps**. On other platforms, this changes only the settings.
+
+The command palette contains two commands:
+
+- **Apply protection now** is available on Android.
+- **Hide or show the current file's folder in gallery apps** is available in **Custom folders** mode.
 
 ## Old images still appear in your gallery
 
@@ -94,7 +123,13 @@ Menu names may vary between devices and gallery apps. These instructions are als
 
 - If `.nomedia` already exists when Gallery Excluder checks a target, the plugin does not overwrite or track it.
 - Turning automatic protection off deletes `.nomedia` files at paths recorded as plugin-created. If a different `.nomedia` file later replaces one at the same path, Gallery Excluder cannot distinguish it and will remove it too.
-- Changing protection modes does not remove files from the previous mode. Turn automatic protection off when you want to clean up all tracked files.
+- Changing the protection mode or removing a custom folder deletes the tracked `.nomedia` files that the new settings no longer need. Images in those folders can appear in gallery apps again.
+- Gallery Excluder protects the new folders first. If a new folder is missing or cannot be protected, or if no folder is selected, the files from the previous mode stay in place. Create the folder, then select **Apply protection now**.
+- Startup, synchronized settings, and renames never delete `.nomedia` files. If you change the settings on another device, or change Obsidian's attachment folder, select **Apply protection now** on Android to remove outdated files.
+- A `.nomedia` file that Gallery Excluder did not create stays in place unless you take it over or remove it under **Protection status**. A file in the vault root hides the entire vault in every protection mode.
+- Each device keeps its own record of the files that Gallery Excluder created. The record is not synchronized. If you reinstall Obsidian or clear its data, the existing files appear as created by something else, and you can take them over again.
+- Turning automatic protection off on one Android device does not delete files on another. On the other device, turn it on and off again.
+- Gallery Excluder follows renames made in Obsidian. If you rename a configured folder with another app, update the settings yourself.
 - Restarting Obsidian does not recreate managed files while automatic protection is off. Turn it on when you want the files created again.
 - Some third-party gallery apps may ignore `.nomedia`.
 - A `.nomedia` file may sync to other devices. Windows, macOS, and iOS do not use it for Android media scanning, so it normally has no effect there.
