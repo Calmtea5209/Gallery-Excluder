@@ -104,7 +104,7 @@ export const zhCN: Messages = {
 
   cacheTitle: "相册中仍看得到旧图片？",
   cacheIntroduction:
-    ".nomedia 不会移除相册之前已收录的图片，请刷新相册的缓存：",
+    "通常是相册还留着旧的缓存，清除后就不会再显示。清除缓存不会删除图片，点开查看步骤。",
   cacheSteps: [
     "打开“设置 → 应用 → 相册”。",
     "点按“强行停止”。",

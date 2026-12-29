@@ -120,7 +120,7 @@ export const de: Messages = {
 
   cacheTitle: "Siehst du noch alte Bilder in der Galerie?",
   cacheIntroduction:
-    ".nomedia entfernt keine Bilder, die die Galerie bereits erfasst hat. Leere den Cache der Galerie:",
+    "Meist hat die Galerie noch einen alten Cache. Leere ihn, damit diese Bilder nicht mehr erscheinen. Deine Bilder werden dabei nicht gelöscht. Tippe hier, um die Schritte zu sehen.",
   cacheSteps: [
     "Öffne „Einstellungen → Apps → Galerie“.",
     "Tippe auf „Beenden erzwingen“.",
