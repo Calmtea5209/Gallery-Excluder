@@ -105,7 +105,7 @@ export const zhTW: Messages = {
 
   cacheTitle: "相簿中仍看得到舊圖片？",
   cacheIntroduction:
-    ".nomedia 不會移除相簿先前已收錄的圖片，請重新整理相簿的快取：",
+    "通常是相簿還留著舊的快取，清除後就不會再顯示。清除快取不會刪除圖片，點開查看步驟。",
   cacheSteps: [
     "開啟「設定 → 應用程式 → 相簿」。",
     "點選「強制停止」。",

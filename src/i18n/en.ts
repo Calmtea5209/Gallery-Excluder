@@ -110,7 +110,7 @@ export const en = {
 
   cacheTitle: "Still seeing old images in Gallery?",
   cacheIntroduction:
-    ".nomedia does not remove images that Gallery has already indexed. Refresh Gallery's cache:",
+    "Your gallery probably still has an old cache. Clear it, and these images no longer appear. This does not delete your images. Tap to see the steps.",
   cacheSteps: [
     "Open “Settings → Apps → Gallery”.",
     "Tap “Force stop”.",

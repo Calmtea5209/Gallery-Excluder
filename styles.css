@@ -67,13 +67,9 @@
 }
 
 .gallery-excluder-cache-notice-introduction {
-  display: -webkit-box;
-  overflow: hidden;
   color: var(--text-muted);
   font-size: var(--font-ui-small);
   line-height: var(--line-height-tight);
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
 }
 
 .gallery-excluder-cache-notice-chevron {
